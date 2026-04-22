@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage: qcp [--base-dir DIR] [--branch BRANCH|--ref REF]
+
+Copy the current Git repository into a clean directory snapshot.
+
+Defaults to main (or origin/main if local main is missing), creates a
+new copy named <repo>-<random-hash>, and opens the copied folder.
+
+Configuration precedence for the target base directory:
+  1. --base-dir DIR
+  2. QCP_DEST_DIR environment variable
+  3. git config --global qcp.destDir
+  4. ~/git/quick-copies
+EOF
+}
+
+base_dir_arg=
+source_ref=
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --base-dir)
+      [[ $# -ge 2 ]] || { echo "qcp: --base-dir requires a value" >&2; exit 1; }
+      base_dir_arg="$2"
+      shift 2
+      ;;
+    --branch|--ref)
+      [[ $# -ge 2 ]] || { echo "qcp: $1 requires a value" >&2; exit 1; }
+      source_ref="$2"
+      shift 2
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *)
+      echo "qcp: unknown argument: $1" >&2
+      usage >&2
+      exit 1
+      ;;
+  esac
+done
+
+if ! git rev-parse --show-toplevel >/dev/null 2>&1; then
+  echo "qcp: not inside a git repository" >&2
+  exit 1
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+repo_name=$(basename "$repo_root")
+
+base_dir=${base_dir_arg:-${QCP_DEST_DIR:-$(git config --global --get qcp.destDir || true)}}
+base_dir=${base_dir:-$HOME/git/quick-copies}
+
+if [[ -z "$source_ref" ]]; then
+  if git rev-parse --verify main >/dev/null 2>&1; then
+    source_ref=main
+  elif git rev-parse --verify origin/main >/dev/null 2>&1; then
+    source_ref=origin/main
+  else
+    echo "qcp: could not find main or origin/main" >&2
+    exit 1
+  fi
+elif ! git rev-parse --verify "$source_ref^{commit}" >/dev/null 2>&1; then
+  echo "qcp: could not resolve ref: $source_ref" >&2
+  exit 1
+fi
+
+mkdir -p "$base_dir"
+
+random_suffix() {
+  od -An -N4 -tx1 /dev/urandom | tr -d ' \n'
+}
+
+destination="$base_dir/$repo_name-$(random_suffix)"
+while [[ -e "$destination" ]]; do
+  destination="$base_dir/$repo_name-$(random_suffix)"
+done
+mkdir -p "$destination"
+
+(
+  cd "$repo_root"
+  git archive --format=tar "$source_ref"
+) | tar -xf - -C "$destination"
+
+printf '%s\n' "$destination"
+
+open_cmd=${QCP_OPEN_CMD:-open}
+if command -v "$open_cmd" >/dev/null 2>&1; then
+  "$open_cmd" "$destination" >/dev/null 2>&1 || true
+fi
