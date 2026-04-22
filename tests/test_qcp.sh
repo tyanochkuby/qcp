@@ -28,22 +28,33 @@ printf 'feature branch\n' > tracked.txt
 git add tracked.txt feature.txt
 git commit -m 'feature commit' >/dev/null
 
-copy_path=$(QCP_OPEN_CMD=true QCP_DEST_DIR="$out_dir" "$qcp_bin")
+copy_cmd=$(QCP_DEST_DIR="$out_dir" "$qcp_bin")
+[[ "$copy_cmd" == cd\ * ]]
+copy_path=$(QCP_DEST_DIR="$out_dir" "$qcp_bin" --print-path)
 copy_name=$(basename "$copy_path")
 
 [[ "$copy_name" =~ ^sample-repo-[[:xdigit:]]{8}$ ]]
 [[ -d "$copy_path" ]]
-[[ ! -d "$copy_path/.git" ]]
+[[ -d "$copy_path/.git" ]]
+[[ "$(git -C "$copy_path" rev-parse --is-inside-work-tree)" == 'true' ]]
+[[ "$(git -C "$copy_path" rev-parse --git-common-dir)" == '.git' ]]
+[[ "$(git -C "$copy_path" rev-parse --abbrev-ref HEAD)" == 'main' ]]
+[[ -z "$(git -C "$copy_path" remote)" ]]
 [[ -f "$copy_path/tracked.txt" ]]
 [[ "$(cat "$copy_path/tracked.txt")" == 'main' ]]
 [[ -f "$copy_path/nested/file.txt" ]]
 [[ ! -e "$copy_path/feature.txt" ]]
 
-feature_copy_path=$(QCP_OPEN_CMD=true QCP_DEST_DIR="$out_dir" "$qcp_bin" --branch feature)
+feature_copy_path=$(QCP_DEST_DIR="$out_dir" "$qcp_bin" --branch feature --print-path)
 feature_copy_name=$(basename "$feature_copy_path")
 
 [[ "$feature_copy_name" =~ ^sample-repo-[[:xdigit:]]{8}$ ]]
 [[ "$feature_copy_path" != "$copy_path" ]]
+[[ -d "$feature_copy_path/.git" ]]
+[[ "$(git -C "$feature_copy_path" rev-parse --is-inside-work-tree)" == 'true' ]]
+[[ "$(git -C "$feature_copy_path" rev-parse --git-common-dir)" == '.git' ]]
+[[ "$(git -C "$feature_copy_path" rev-parse --abbrev-ref HEAD)" == 'feature' ]]
+[[ -z "$(git -C "$feature_copy_path" remote)" ]]
 [[ -f "$feature_copy_path/tracked.txt" ]]
 [[ "$(cat "$feature_copy_path/tracked.txt")" == 'feature branch' ]]
 [[ -f "$feature_copy_path/feature.txt" ]]

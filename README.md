@@ -1,16 +1,17 @@
 # qcp
 
-`qcp` copies the current Git repository into a clean directory snapshot.
+`qcp` creates an independent Git copy of the current repository.
 
 ## Behavior
 
 - works from anywhere inside a Git repo
 - defaults to `main` (or `origin/main` if local `main` is missing)
 - supports other branches/refs via a flag
-- copies tracked files only via `git archive`
-- does **not** include `.git`
-- creates a new copy named `<repo>-<random-hash>`
-- auto-opens the copied folder after creation
+- creates a full independent Git repo copy, so the new directory is still a Git repo
+- does not create a worktree or otherwise link the repo metadata to the source repo
+- checks out the selected branch when possible, otherwise uses a detached `HEAD`
+- creates a new repo named `<repo>-<random-hash>`
+- prints a shell-safe `cd` command instead of auto-opening the folder
 
 ## Install
 
@@ -23,10 +24,13 @@ export PATH="/Users/roman.judeszko/git/qcp/bin:$PATH"
 ## Usage
 
 ```bash
-qcp
-qcp --branch feature
-qcp --ref v1.2.3
-qcp --base-dir /tmp/quick-copies
+eval "$(qcp)"
+eval "$(qcp --branch feature)"
+eval "$(qcp --ref v1.2.3)"
+eval "$(qcp --base-dir /tmp/quick-copies)"
+
+# if you only want the path
+qcp --print-path
 ```
 
 ## Configuration
@@ -40,5 +44,5 @@ Base directory precedence:
 
 ## Notes
 
-- `qcp` prints the destination path to stdout
-- for tests/non-mac automation you can override the opener with `QCP_OPEN_CMD=true`
+- `qcp` prints a shell-safe `cd` command to stdout by default
+- use `qcp --print-path` if you only want the destination path

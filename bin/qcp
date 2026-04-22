@@ -3,12 +3,13 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: qcp [--base-dir DIR] [--branch BRANCH|--ref REF]
+Usage: qcp [--base-dir DIR] [--branch BRANCH|--ref REF] [--print-path]
 
-Copy the current Git repository into a clean directory snapshot.
+Create an independent Git copy of the current repository.
 
 Defaults to main (or origin/main if local main is missing), creates a
-new copy named <repo>-<random-hash>, and opens the copied folder.
+new repo named <repo>-<random-hash>, and prints a shell-safe cd
+command for the new location.
 
 Configuration precedence for the target base directory:
   1. --base-dir DIR
@@ -20,6 +21,7 @@ EOF
 
 base_dir_arg=
 source_ref=
+output_mode=cd
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -32,6 +34,10 @@ while [[ $# -gt 0 ]]; do
       [[ $# -ge 2 ]] || { echo "qcp: $1 requires a value" >&2; exit 1; }
       source_ref="$2"
       shift 2
+      ;;
+    --print-path)
+      output_mode=path
+      shift
       ;;
     -h|--help)
       usage
@@ -70,6 +76,17 @@ elif ! git rev-parse --verify "$source_ref^{commit}" >/dev/null 2>&1; then
   exit 1
 fi
 
+source_commit=$(git rev-parse --verify "$source_ref^{commit}")
+checkout_mode=detach
+checkout_branch=
+if git show-ref --verify --quiet "refs/heads/$source_ref"; then
+  checkout_mode=branch
+  checkout_branch="$source_ref"
+elif [[ "$source_ref" == origin/* ]] && git show-ref --verify --quiet "refs/remotes/$source_ref"; then
+  checkout_mode=branch
+  checkout_branch=${source_ref#origin/}
+fi
+
 mkdir -p "$base_dir"
 
 random_suffix() {
@@ -80,16 +97,24 @@ destination="$base_dir/$repo_name-$(random_suffix)"
 while [[ -e "$destination" ]]; do
   destination="$base_dir/$repo_name-$(random_suffix)"
 done
-mkdir -p "$destination"
 
-(
-  cd "$repo_root"
-  git archive --format=tar "$source_ref"
-) | tar -xf - -C "$destination"
+git clone --quiet --no-local "$repo_root" "$destination"
 
-printf '%s\n' "$destination"
+origin_url=$(git -C "$repo_root" remote get-url origin 2>/dev/null || true)
+if [[ -n "$origin_url" ]]; then
+  git -C "$destination" remote set-url origin "$origin_url"
+else
+  git -C "$destination" remote remove origin >/dev/null 2>&1 || true
+fi
 
-open_cmd=${QCP_OPEN_CMD:-open}
-if command -v "$open_cmd" >/dev/null 2>&1; then
-  "$open_cmd" "$destination" >/dev/null 2>&1 || true
+if [[ "$checkout_mode" == "branch" ]]; then
+  git -C "$destination" checkout --quiet -B "$checkout_branch" "$source_commit"
+else
+  git -C "$destination" checkout --quiet --detach "$source_commit"
+fi
+
+if [[ "$output_mode" == "path" ]]; then
+  printf '%s\n' "$destination"
+else
+  printf 'cd %q\n' "$destination"
 fi
